@@ -1,0 +1,52 @@
+name: Compare the exact baseline and patched npm lockfiles
+on:
+  push:
+    branches: [security/compare-firebase-audit-20261208]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'd3edf331784b43cfd1fdeae688ff792088f5b0fb'
+          path: baseline
+          persist-credentials: false
+          sparse-checkout: |
+            package.json
+            package-lock.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Compare advisory IDs without installing packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum package.json package-lock.json yarn.lock
+          (cd baseline && npm audit --package-lock-only --ignore-scripts --json) > "$RUNNER_TEMP/before.json" &
+          before_pid=$!
+          npm audit --package-lock-only --ignore-scripts --json > "$RUNNER_TEMP/after.json" &
+          after_pid=$!
+          wait "$before_pid" || test -s "$RUNNER_TEMP/before.json"
+          wait "$after_pid" || test -s "$RUNNER_TEMP/after.json"
+          node <<'NODE'
+          const dir = process.env.RUNNER_TEMP;
+          const before = require(dir + '/before.json');
+          const after = require(dir + '/after.json');
+          if (!before.metadata?.vulnerabilities || !after.metadata?.vulnerabilities || before.error || after.error) process.exit(1);
+          const ids = report => new Set(Object.values(report.vulnerabilities).flatMap(item =>
+            item.via.filter(entry => typeof entry === 'object').map(entry => String(entry.source))));
+          const previous = ids(before);
+          const current = ids(after);
+          const added = [...current].filter(id => !previous.has(id));
+          const fixed = [...previous].filter(id => !current.has(id));
+          console.log('AUDIT_COMPARISON ' + JSON.stringify({before:before.metadata.vulnerabilities,after:after.metadata.vulnerabilities,newAdvisories:added,fixedAdvisories:fixed.length}));
+          console.log('AUDIT_REMAINING ' + JSON.stringify(Object.fromEntries(Object.entries(after.vulnerabilities).filter(([,value])=>['critical','high'].includes(value.severity)).map(([name,value])=>[name,{severity:value.severity,isDirect:value.isDirect}]))));
+          if (added.length) process.exit(1);
+          NODE
