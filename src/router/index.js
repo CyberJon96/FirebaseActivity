@@ -2,7 +2,7 @@ import Login from '../views/Login.vue';
 import firebase from 'firebase/compat/app';
 import 'firebase/compat/auth';
 import 'firebase/compat/firestore';
-import db from '../firebaseDb' 
+import '../firebaseDb';
 
 import { createRouter, createWebHistory } from 'vue-router'
 
@@ -48,7 +48,7 @@ authRequired: true,
 ];
 
 const router = createRouter({
-history: createWebHistory(process.env.BASE_URL),
+history: createWebHistory(import.meta.env.BASE_URL),
 routes
 })
 
